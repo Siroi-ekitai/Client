@@ -1,1 +1,46 @@
+name: Build Pomme iOS IPA
 
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          brew install xcodegen cmake just
+          rustup target add aarch64-apple-ios
+
+      - name: Check justfile recipes
+        run: just --list
+
+      - name: Build unsigned iOS app and package IPA
+        run: |
+          cd pomme-ios
+          xcodegen generate
+          cd ..
+          cargo build --release --target aarch64-apple-ios -p pomme-ios
+          xcodebuild -project pomme-ios/Pomme.xcodeproj \
+            -scheme Pomme \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          mkdir -p Payload
+          cp -r pomme-ios/build/Release-iphoneos/Pomme.app Payload/ || find ~/Library/Developer/Xcode/DerivedData -name "Pomme.app" -exec cp -r {} Payload/ \;
+          zip -r Pomme-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pomme-unsigned-ipa
+          path: Pomme-unsigned.ipa
